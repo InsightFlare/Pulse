@@ -1,0 +1,14 @@
+{
+  "source_repository": "https://github.com/RavelloH/InsightFlare",
+  "source_base_commit": "06df1029e2357996504da8c6be0c9d22fa2030ff",
+  "protocol_version": 1,
+  "source_files_sha256": {
+    "src/lib/edge/performance-report/protocol.ts": "13f62c51fd54f35dd56cc2f619da53a0dca204dd59d5c2a3d88bcbc66dafa4aa",
+    "src/lib/edge/performance-report/ae.ts": "1f2c9c570437dcb290fac569ac7a8f1292dc7732f6cd888dc9fa1945a4b80109",
+    "src/lib/edge/performance-report/do.ts": "6915f41f638613463732d62b7229cd1833be1f4cd97c1f8c4a3c90378a6903a7",
+    "src/lib/edge/performance-report/identity.ts": "b9cc075bddfa575160084332914c88f6ba9fed2e461193f24c00a2ab3a0847d9",
+    "src/lib/edge/observability/error-diagnostics.ts": "772dce20526c37d4714772924d7423dc47f3d19864c7128ee097abd21955743f",
+    "src/lib/edge/analytics-engine/query-registry.ts": "db6ed55614de441857ffadea4d7b9a703293a8f78c4807dc4564dd28936e1169"
+  },
+  "route_template_count": 281
+}
