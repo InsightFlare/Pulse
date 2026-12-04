@@ -5,23 +5,38 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "wrangler dev",
-    "check": "tsc --noEmit",
+    "dev": "pnpm build && wrangler dev",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.dashboard.json",
     "test": "vitest run",
-    "deploy": "wrangler deploy",
+    "deploy": "pnpm build && wrangler deploy",
     "db:local": "wrangler d1 migrations apply DB --local",
-    "test:workerd": "node scripts/smoke.mjs"
+    "test:workerd": "pnpm build && node scripts/smoke.mjs",
+    "build": "vite build",
+    "test:browser": "pnpm build && node scripts/smoke.mjs --browser"
   },
   "dependencies": {
     "hono": "^4.13.13",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@insightflare/ui": "0.7.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-query": "5.104.5",
+    "@remixicon/react": "^4.9.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261023.1",
     "@types/node": "^25.9.9",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
-    "wrangler": "4.152.0"
+    "wrangler": "4.152.0",
+    "vite": "8.3.5",
+    "@vitejs/plugin-react": "6.1.2",
+    "@tailwindcss/vite": "4.3.3",
+    "tailwindcss": "^4.3.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "playwright": "1.64.1"
   },
   "packageManager": "pnpm@10.33.0"
 }

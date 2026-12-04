@@ -36,4 +36,8 @@ Migration 0002 creates builds and build_sync_state. The scheduled worker can syn
 
 ## Development and scope
 
-Analysis uses SQL projections over the retained report store, not per-metric write fan-out. Raw reports and analysis remain subject to the existing 14-day retention. Longer-lived rollups, production D1 cost testing, full commit backfill, a dashboard, and deployment are separate milestones. No real reports or admin credentials are included in tests.
+Analysis uses SQL projections over the retained report store, not per-metric write fan-out. Raw reports and analysis remain subject to the existing 14-day retention. Longer-lived rollups, production D1 cost testing, full commit backfill, longitudinal dashboard charts, and deployment are separate milestones. No real reports or admin credentials are included in tests.
+
+## Dashboard session and admission status
+
+GET /api/admin/session checks the existing administrator token without querying D1. GET /api/admin/status returns the UTC admission budget and read-only deployment flags. Both use the same bearer-token middleware as the other admin endpoints.

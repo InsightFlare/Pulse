@@ -22,6 +22,7 @@ export interface Env {
   INGEST_RATE?: Rate;
   GLOBAL_RATE?: Rate;
   BUILD_SYNC_ENABLED?: string;
+  ASSETS?: Fetcher;
 }
 const schema = performanceReportSchema(new Set(routes));
 const app = new Hono<{ Bindings: Env }>();
@@ -41,6 +42,29 @@ app.get("/", (c) =>
   }),
 );
 app.get("/healthz", (c) => c.json({ ok: true }));
+// Public shell contains no privileged data; all private API calls require the admin token.
+app.get("/app", (c) => c.redirect("/app/", 302));
+app.get("/app/", async (c) => {
+  if (!c.env.ASSETS) return c.text("Dashboard not built", 503);
+  const url = new URL(c.req.url);
+  url.pathname = "/index.html";
+  url.search = "";
+  const response = await c.env.ASSETS.fetch(
+    new Request(url, { method: "GET" }),
+  );
+  const headers = new Headers(response.headers);
+  headers.set(
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  );
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, { status: response.status, headers });
+});
+app.get("/assets/*", (c) =>
+  c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound(),
+);
 
 class InvalidBody extends Error {
   constructor(readonly status: 400 | 413) {
@@ -212,6 +236,24 @@ app.use("/api/admin/*", async (c, next) => {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   if (diff) return c.json({ error: "unauthorized" }, 401);
   await next();
+});
+app.get("/api/admin/session", (c) => c.json({ ok: true }));
+app.get("/api/admin/status", async (c) => {
+  const day = utcDate(Date.now());
+  const budget = await c.env.DB.prepare(
+    "SELECT reports,new_instances,bytes FROM ingest_budgets WHERE day=?",
+  )
+    .bind(day)
+    .first();
+  return c.json({
+    day,
+    ingestEnabled: c.env.INGEST_ENABLED === "1",
+    buildSyncEnabled: c.env.BUILD_SYNC_ENABLED === "1",
+    retentionDays: RETENTION_DAYS,
+    maxReportBytes: MAX_REPORT_BYTES,
+    budget,
+    limits: { reports: 500, newInstances: 100, bytes: 8388608 },
+  });
 });
 app.route("/api/admin", analysisRoutes);
 app.get("/api/admin/summary", async (c) => {

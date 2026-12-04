@@ -283,6 +283,158 @@ try {
     "Workerd analysis smoke: endpoint detail, paired regression, error/hotspot aggregation, DO coverage, instance history and build index routes OK.",
   );
 
+  const shell = await fetch(url + "/app/", { redirect: "manual" });
+  assert.equal(shell.status, 200, "Dashboard shell must not redirect");
+  assert.match(
+    shell.headers.get("content-security-policy") ?? "",
+    /frame-ancestors 'none'/,
+  );
+  const html = await shell.text();
+  assert.match(html, /InsightFlare Pulse/);
+  const asset = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
+  assert(asset, "Vite asset reference missing");
+  const js = await fetch(url + asset);
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get("content-type") ?? "", /javascript/);
+  assert.equal((await fetch(url + "/api/admin/session")).status, 401);
+  assert.equal(
+    (await fetch(url + "/api/admin/session", { headers })).status,
+    200,
+  );
+  const status = await query("status");
+  assert.equal(status.ingestEnabled, true);
+  assert.equal(status.budget.reports, 3);
+  assert.equal((await fetch(url + "/api/admin/status")).status, 401);
+  assert.equal((await fetch(url + "/api/not-a-real-route")).status, 404);
+  if (process.argv.includes("--browser")) {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({
+      headless: true,
+      ...(process.platform === "win32" && process.env.PULSE_BROWSER_CHANNEL
+        ? { channel: process.env.PULSE_BROWSER_CHANNEL }
+        : {}),
+    });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      const failures = [];
+      page.on("pageerror", (error) => failures.push(error.message));
+      const requests = [];
+      page.on("request", (r) => {
+        if (r.url().includes("/api/admin/")) requests.push(r.url());
+      });
+      const title = async (name) =>
+        page
+          .getByRole("heading", { name, exact: true })
+          .waitFor({ timeout: 10000 });
+      const nav = async (name) => {
+        await page
+          .getByRole("navigation", { name: "Pulse navigation" })
+          .getByRole("link", { name, exact: true })
+          .click();
+        await title(name);
+      };
+      await page.goto(url + "/app/");
+      await page
+        .getByText("Administrator access", { exact: true })
+        .waitFor({ timeout: 10000 });
+      assert.equal(requests.length, 0, "no private API calls before login");
+      await page
+        .getByLabel("Administrator token")
+        .fill("invalid-token-for-browser-smoke-0000");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+      await page
+        .getByLabel("Administrator token")
+        .fill("pulse-local-smoke-test-token-only-123456");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await title("Overview");
+      await page.getByRole("cell", { name: nextBuild, exact: true }).waitFor();
+      assert.equal(
+        await page.getByText("Performance by build", { exact: true }).count(),
+        1,
+      );
+      await nav("Builds");
+      await page.getByLabel("Baseline UTC date").fill(older);
+      await page
+        .getByLabel("Baseline build")
+        .locator("option", { hasText: build })
+        .waitFor({ state: "attached" });
+      await page.getByLabel("Baseline build").selectOption(build);
+      await page
+        .getByLabel("Comparison build")
+        .locator("option", { hasText: nextBuild })
+        .waitFor({ state: "attached" });
+      await page.getByLabel("Comparison build").selectOption(nextBuild);
+      await page.getByRole("button", { name: "Compare builds" }).click();
+      await page.getByText("Median paired change", { exact: true }).waitFor();
+      await nav("Endpoints");
+      await page
+        .getByRole("button", { name: dims.routeKey, exact: true })
+        .click();
+      await page.getByText("Report median P95", { exact: true }).waitFor();
+      await page
+        .getByRole("button", { name: "Compare endpoint", exact: true })
+        .click();
+      await page.getByLabel("Endpoint baseline date").fill(older);
+      await page
+        .getByLabel("Endpoint baseline build")
+        .locator("option", { hasText: build })
+        .waitFor({ state: "attached" });
+      await page.getByLabel("Endpoint baseline build").selectOption(build);
+      await page
+        .getByRole("button", { name: "Run endpoint comparison" })
+        .click();
+      await page.getByText("Matched endpoint pairs", { exact: true }).waitFor();
+      await nav("SQL hotspots");
+      await page.getByText("analytics.overview", { exact: true }).waitFor();
+      await nav("Errors");
+      await page.getByText("d1_operation_failed", { exact: true }).waitFor();
+      await nav("Durable Objects");
+      await page.getByText("Median report mean", { exact: true }).waitFor();
+      await nav("Instances");
+      await page.getByRole("button", { name: instanceId, exact: true }).click();
+      await page.getByText("Instance history", { exact: true }).waitFor();
+      await nav("Reports");
+      await page.getByRole("button", { name: instanceId, exact: true }).click();
+      await page.getByText("Report payload", { exact: true }).waitFor();
+      await nav("Ingestion");
+      await page
+        .getByText(
+          "Admission budget · " + new Date().toISOString().slice(0, 10),
+          { exact: true },
+        )
+        .waitFor();
+      const storage = await page.evaluate(() => ({
+        local: { ...localStorage },
+        session: { ...sessionStorage },
+        url: location.href,
+      }));
+      assert(!JSON.stringify(storage).includes("pulse-local-smoke-test-token"));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await nav("Overview");
+      await page.getByText("Performance by build", { exact: true }).waitFor();
+      const layout = await page.evaluate(() => ({
+        viewport: innerWidth,
+        body: document.documentElement.scrollWidth,
+      }));
+      assert(layout.body <= layout.viewport + 1, JSON.stringify(layout));
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.getByText("Administrator access", { exact: true }).waitFor();
+      assert.equal(
+        await page.getByText("Performance by build", { exact: true }).count(),
+        0,
+      );
+      assert.deepEqual(failures, []);
+      console.log(
+        "Browser smoke: invalid/valid login, all nine pages, comparison, endpoint/instance/report details, responsive viewport, sign-out and no persisted token OK.",
+      );
+    } finally {
+      await browser.close();
+    }
+  }
+
   console.log(
     "Workerd smoke: 201 accepted, 200 duplicate, 409 conflict, 400 invalid, 401 protected admin; real D1 readback OK.",
   );
