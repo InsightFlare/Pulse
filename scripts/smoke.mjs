@@ -135,6 +135,154 @@ try {
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).reportsScanned, 1);
+  const build = "0.8.0+aaaaaaaaaaaa";
+  const nextBuild = "0.8.0+bbbbbbbbbbbb";
+  const dims = {
+    source: "worker",
+    trigger: "request",
+    routeKey: "api:/api/private/admin/sites",
+  };
+  const covered = {
+    applicable: 40,
+    complete: 40,
+    partial: 0,
+    observed: 200,
+    value: 200,
+    coverage: "complete",
+    lowerBound: false,
+  };
+  const m = (build, p95) => ({
+    build,
+    retainedSamples: 20,
+    estimatedInvocations: 40,
+    maxSampleInterval: 2,
+    handlerWeight: 40,
+    p50: 10,
+    p95,
+    p99: 200,
+    invocationWallMs: 1000,
+    workerD1Statements: 80,
+    doFetchCalls: 20,
+    weighted: Object.fromEntries(
+      [
+        "d1RowsRead",
+        "d1SqlEngineMs",
+        "d1ApiWallMs",
+        "doFetchWallMs",
+        "doSqlRowsRead",
+      ].map((k) => [k, covered]),
+    ),
+    d1RowsWritten: { observed: 40, applicable: 40, complete: 40, partial: 0 },
+    d1Failures: 0,
+    d1Retries: 0,
+    failureWeight: 2,
+  });
+  const older = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const instanceId = "00000000-0000-8000-8000-000000000002";
+  for (const [date, b, p95] of [
+    [older, build, 100],
+    [report.reportDate, nextBuild, 50],
+  ]) {
+    const metric = m(b, p95),
+      d = { ...dims, build: b };
+    const payload = {
+      ...report,
+      reportDate: date,
+      identity: { ...report.identity, instanceId },
+      overview: { status: "ready", builds: [metric] },
+      routes: { status: "ready", items: [{ ...dims, ...metric }] },
+      diagnostics: {
+        status: "ready",
+        hotspots: [
+          {
+            ...d,
+            kind: "scan",
+            queryId: "analytics.overview",
+            variant: null,
+            granularity: "provider-family",
+            retainedSamples: 2,
+            estimatedInvocations: 4,
+            weightedValue: 500,
+          },
+        ],
+        errors: [
+          {
+            ...d,
+            code: "d1_operation_failed",
+            operation: "d1.all",
+            category: "database",
+            resultClass: "failure",
+            retainedSamples: 2,
+            estimatedInvocations: 4,
+            maxSampleInterval: 2,
+          },
+        ],
+        errorSamples: [],
+        slowSamples: [],
+        limited: [],
+      },
+    };
+    response = await send(payload);
+    assert.equal(response.status, 201, await response.text());
+  }
+  async function query(path) {
+    const r = await fetch(url + "/api/admin/" + path, { headers });
+    const text = await r.text();
+    assert.equal(r.status, 200, text);
+    return JSON.parse(text);
+  }
+  const detail = new URLSearchParams({
+    date: report.reportDate,
+    ...dims,
+    build: nextBuild,
+  });
+  assert.equal(
+    (await query("endpoints/detail?" + detail)).medianReportP95Ms,
+    50,
+  );
+  assert.equal(
+    (await query("endpoints?date=" + report.reportDate)).items.length,
+    1,
+  );
+  assert.equal(
+    (
+      await query(
+        "compare?" +
+          new URLSearchParams({
+            baseDate: older,
+            compareDate: report.reportDate,
+            baseBuild: build,
+            compareBuild: nextBuild,
+            ...dims,
+          }),
+      )
+    ).medianPairedDeltaMs,
+    -50,
+  );
+  assert.equal(
+    (await query("errors?date=" + report.reportDate)).aggregates[0]
+      .medianReportEstimatedInvocations,
+    4,
+  );
+  assert.equal(
+    (await query("hotspots?date=" + report.reportDate)).items[0]
+      .medianReportWeightedValue,
+    500,
+  );
+  assert.equal(
+    (await query("durable-objects?date=" + report.reportDate)).medianReportMean,
+    3,
+  );
+  assert.equal(
+    (await query("instances/" + instanceId + "/history")).items.length,
+    2,
+  );
+  assert.equal((await query("instances")).items.length, 2);
+  assert.equal((await query("builds")).items.length, 0);
+  console.log(
+    "Workerd analysis smoke: endpoint detail, paired regression, error/hotspot aggregation, DO coverage, instance history and build index routes OK.",
+  );
+
   console.log(
     "Workerd smoke: 201 accepted, 200 duplicate, 409 conflict, 400 invalid, 401 protected admin; real D1 readback OK.",
   );

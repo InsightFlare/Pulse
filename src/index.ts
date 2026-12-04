@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { analysisRoutes } from "./analysis.js";
+import { syncBuildIndex } from "./builds.js";
 import { performanceReportSchema } from "./protocol/schema.js";
 import routes from "./protocol/routes.json";
 import {
@@ -19,6 +21,7 @@ export interface Env {
   ADMIN_TOKEN?: string;
   INGEST_RATE?: Rate;
   GLOBAL_RATE?: Rate;
+  BUILD_SYNC_ENABLED?: string;
 }
 const schema = performanceReportSchema(new Set(routes));
 const app = new Hono<{ Bindings: Env }>();
@@ -210,6 +213,7 @@ app.use("/api/admin/*", async (c, next) => {
   if (diff) return c.json({ error: "unauthorized" }, 401);
   await next();
 });
+app.route("/api/admin", analysisRoutes);
 app.get("/api/admin/summary", async (c) => {
   const date = c.req.query("date") ?? utcDate(Date.now() - DAY_MS);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)))
@@ -221,10 +225,11 @@ app.get("/api/admin/summary", async (c) => {
     .all<{ overview_json: string }>();
   const groups = new Map<string, Overview[]>();
   for (const row of rows.results.slice(0, 500)) {
-    const seen = new Set<string>();
-    for (const b of JSON.parse(row.overview_json) as Overview[]) {
-      if (seen.has(b.build)) continue;
-      seen.add(b.build);
+    const items = JSON.parse(row.overview_json) as Overview[];
+    const counts = new Map<string, number>();
+    for (const b of items) counts.set(b.build, (counts.get(b.build) ?? 0) + 1);
+    for (const b of items) {
+      if (counts.get(b.build) !== 1) continue;
       const list = groups.get(b.build) ?? [];
       list.push(b);
       groups.set(b.build, list);
@@ -285,8 +290,18 @@ export async function cleanup(env: Env, now = Date.now()) {
 }
 export default {
   fetch: app.fetch,
-  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
+  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(cleanup(env));
+    if (
+      env.BUILD_SYNC_ENABLED === "1" &&
+      new Date(controller.scheduledTime).getUTCHours() === 0
+    ) {
+      ctx.waitUntil(
+        syncBuildIndex(env.DB).catch(() => {
+          console.warn("pulse_build_index_sync_failed");
+        }),
+      );
+    }
   },
 };
 export { app };

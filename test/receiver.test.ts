@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { app, cleanup, type Env } from "../src/index.js";
+import { syncBuildIndex } from "../src/builds.js";
+import { captureErrorDiagnostic } from "../src/protocol/error-diagnostics.js";
 import { summarize, type Overview } from "../src/quality.js";
 
 const date = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -54,8 +56,26 @@ function fixture() {
       "utf8",
     ),
   );
+  db.exec(
+    readFileSync(
+      new URL("../migrations/0002_build_index.sql", import.meta.url),
+      "utf8",
+    ),
+  );
   let prepares = 0;
   const binding = {
+    async batch(statements: Array<{ run: () => Promise<unknown> }>) {
+      db.exec("BEGIN");
+      try {
+        const results = [];
+        for (const stmt of statements) results.push(await stmt.run());
+        db.exec("COMMIT");
+        return results;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
     prepare(sql: string) {
       prepares++;
       const stmt = db.prepare(sql);
@@ -281,5 +301,304 @@ describe("query-time quality filtering", () => {
     expect(
       await (await admin("/api/admin/summary?date=" + date)).json(),
     ).toMatchObject({ reportsScanned: 1, builds: [] });
+  });
+});
+
+describe("analysis API", () => {
+  const before = "0.8.0+aaaaaaaaaaaa",
+    after = "0.8.0+bbbbbbbbbbbb";
+  const older = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const route = "api:/api/private/admin/sites";
+  const weighted = {
+    applicable: 40,
+    complete: 40,
+    partial: 0,
+    observed: 200,
+    value: 200,
+    coverage: "complete",
+    lowerBound: false,
+  };
+  function metric(build: string, p95: number) {
+    return {
+      build,
+      retainedSamples: 20,
+      estimatedInvocations: 40,
+      maxSampleInterval: 2,
+      handlerWeight: 40,
+      p50: 10,
+      p95,
+      p99: Math.max(p95, 200),
+      invocationWallMs: 1000,
+      workerD1Statements: 80,
+      doFetchCalls: 20,
+      weighted: Object.fromEntries(
+        [
+          "d1RowsRead",
+          "d1SqlEngineMs",
+          "d1ApiWallMs",
+          "doFetchWallMs",
+          "doSqlRowsRead",
+        ].map((k) => [k, weighted]),
+      ),
+      d1RowsWritten: { observed: 40, applicable: 40, complete: 40, partial: 0 },
+      d1Failures: 0,
+      d1Retries: 0,
+      failureWeight: 0,
+    };
+  }
+  const dims = { source: "worker", trigger: "request", routeKey: route };
+  function data(i: number, build: string, p95: number, day = date) {
+    const r = report(i);
+    const m = metric(build, p95);
+    return {
+      ...r,
+      reportDate: day,
+      overview: { status: "ready", builds: [m] },
+      routes: { status: "ready", items: [{ ...dims, ...m }] },
+    };
+  }
+  it("lists claimed instances, loads history, and compares matched cohorts, not different populations", async () => {
+    const { send, admin } = fixture();
+    for (const r of [
+      data(1, before, 100, older),
+      data(2, before, 200, older),
+      data(1, after, 50),
+      data(2, after, 400),
+      data(3, after, 2000),
+    ]) {
+      expect((await send(r)).status).toBe(201);
+    }
+    const result = await (
+      await admin(
+        "/api/admin/compare?" +
+          new URLSearchParams({
+            baseDate: older,
+            compareDate: date,
+            baseBuild: before,
+            compareBuild: after,
+          }),
+      )
+    ).json();
+    expect(result).toMatchObject({
+      matchedPairs: 2,
+      baseReports: 2,
+      compareReports: 3,
+      medianPairedDeltaMs: 75,
+      medianPairedDeltaPercent: 25,
+      improved: 1,
+      regressed: 1,
+      identityVerified: false,
+    });
+    expect(
+      await (
+        await admin(
+          "/api/admin/compare?" +
+            new URLSearchParams({
+              baseDate: older,
+              compareDate: date,
+              baseBuild: before,
+              compareBuild: after,
+              ...dims,
+            }),
+        )
+      ).json(),
+    ).toMatchObject({ matchedPairs: 2, medianPairedDeltaMs: 75, scope: dims });
+    expect(await (await admin("/api/admin/instances")).json()).toMatchObject({
+      items: [
+        { instance_id: id(1), reports: 2 },
+        { instance_id: id(2), reports: 2 },
+        { instance_id: id(3), reports: 1 },
+      ],
+    });
+    expect(
+      await (await admin("/api/admin/instances/" + id(1) + "/history")).json(),
+    ).toMatchObject({ items: [{ report_date: date }, { report_date: older }] });
+    expect((await admin("/api/admin/instances", false)).status).toBe(401);
+  });
+  it("aggregates endpoints with exact dimensions and rejects duplicate entries in one report", async () => {
+    const { send, admin } = fixture();
+    const a = data(1, before, 100),
+      b = data(2, before, 150);
+    const duplicate = data(3, before, 1000);
+    duplicate.routes.items.push(duplicate.routes.items[0]!);
+    for (const r of [a, b, duplicate]) expect((await send(r)).status).toBe(201);
+    const params = new URLSearchParams({ date, ...dims, build: before });
+    expect(
+      await (await admin("/api/admin/endpoints?date=" + date)).json(),
+    ).toMatchObject({
+      items: [{ ...dims, build: before, reports: 3 }],
+      reportsScanned: 3,
+    });
+    expect(
+      await (await admin("/api/admin/endpoints/detail?" + params)).json(),
+    ).toMatchObject({
+      duplicateReports: 1,
+      medianReportP95Ms: 125,
+      resources: {
+        d1RowsReadPerApplicableInvocation: { reports: 2, median: 5 },
+        d1RowsWrittenPerApplicableInvocation: { reports: 2, median: 1 },
+        d1StatementsPerInvocation: { reports: 2, median: 2 },
+      },
+    });
+    expect(
+      (
+        await admin(
+          "/api/admin/endpoints/detail?" +
+            new URLSearchParams({
+              ...dims,
+              build: before,
+              routeKey: "private.example",
+            }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+  it("keeps error estimates and retained fingerprint samples separate, and filters inconsistent aggregates", async () => {
+    const { send, admin } = fixture();
+    const r = data(1, before, 100);
+    const d = { ...dims, build: before };
+    const error = {
+      ...d,
+      code: "d1_operation_failed",
+      operation: "d1.all",
+      category: "database",
+      resultClass: "failure",
+      retainedSamples: 2,
+      estimatedInvocations: 4,
+      maxSampleInterval: 2,
+    };
+    const hotspot = {
+      ...d,
+      kind: "scan",
+      queryId: "analytics.overview",
+      variant: null,
+      granularity: "provider-family",
+      retainedSamples: 2,
+      estimatedInvocations: 4,
+      weightedValue: 500,
+    };
+    const diag = captureErrorDiagnostic(
+      {
+        code: "d1_operation_failed",
+        category: "database",
+        operation: "d1.all",
+      },
+      { errorName: "Error", errorMessage: "no such column: private.example" },
+    );
+    expect(
+      (
+        await send({
+          ...r,
+          diagnostics: {
+            status: "ready",
+            hotspots: [hotspot],
+            errors: [error],
+            errorSamples: [{ ...d, diagnostic: diag }],
+            slowSamples: [],
+            limited: [],
+          },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await send({
+          ...data(2, before, 200),
+          diagnostics: {
+            status: "ready",
+            hotspots: [{ ...hotspot, retainedSamples: 20 }],
+            errors: [{ ...error, retainedSamples: 20 }],
+            errorSamples: [],
+            slowSamples: [],
+            limited: [],
+          },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      await (await admin("/api/admin/errors?date=" + date)).json(),
+    ).toMatchObject({
+      aggregates: [
+        {
+          reports: 1,
+          estimatedInvocations: 4,
+          medianReportEstimatedInvocations: 4,
+        },
+      ],
+      fingerprints: [
+        { reports: 1, example: { message: "Missing database column" } },
+      ],
+    });
+    expect(
+      await (await admin("/api/admin/hotspots?date=" + date)).json(),
+    ).toMatchObject({
+      items: [
+        {
+          reports: 1,
+          reportedWeightedValue: 500,
+          medianReportWeightedValue: 500,
+        },
+      ],
+    });
+  });
+  it("uses DO coverage to reject inconsistent snapshots", async () => {
+    const { send, admin } = fixture();
+    const invalid = report(2);
+    invalid.durableObjects.metrics.cursorLag.sum = 99;
+    expect((await send(report(1))).status).toBe(201);
+    expect((await send(invalid)).status).toBe(201);
+    expect(
+      await (
+        await admin(
+          "/api/admin/durable-objects?date=" + date + "&metric=cursorLag",
+        )
+      ).json(),
+    ).toMatchObject({
+      reportSamples: 2,
+      eligibleReports: 1,
+      excludedReports: 1,
+      medianReportMean: 3,
+    });
+    expect(
+      (await admin("/api/admin/durable-objects?metric=private.example")).status,
+    ).toBe(400);
+  });
+  it("indexes upstream commits without treating claimed builds as verified, and detects ambiguous short SHA", async () => {
+    const { db, env, admin } = fixture();
+    const full = "a".repeat(40),
+      other = "a".repeat(12) + "b".repeat(28);
+    const fetchImpl = vi.fn(async () =>
+      Response.json(
+        [full, other].map((sha) => ({
+          sha,
+          commit: { committer: { date: "2026-12-01T10:00:00Z" } },
+        })),
+      ),
+    );
+    await syncBuildIndex(
+      env.DB,
+      fetchImpl as unknown as typeof fetch,
+      Date.UTC(2026, 11, 2),
+    );
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
+    expect(
+      await (
+        await admin(
+          "/api/admin/builds/resolve?build=" + encodeURIComponent(before),
+        )
+      ).json(),
+    ).toMatchObject({ status: "ambiguous", clientIdentityVerified: false });
+    expect(
+      await (await admin("/api/admin/builds/resolve?build=" + full)).json(),
+    ).toMatchObject({ status: "known_commit" });
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      sync: { observed_commits: 2 },
+      scope: "observed_main_commits",
+    });
+    await expect(
+      syncBuildIndex(env.DB, async () => Response.json([{ sha: "fake" }])),
+    ).rejects.toThrow("invalid_commit");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
   });
 });

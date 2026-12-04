@@ -78,7 +78,20 @@ export function summarize(values: Overview[], includeOutliers = false) {
     included: included.length,
     excludedReasons: reasons,
     statisticalOutliers: outliers.length,
+    medianReportP50Ms: median(
+      included.flatMap((b) => (b.p50 === null ? [] : [b.p50])),
+    ),
     medianReportP95Ms: median(included.map((b) => b.p95!)),
+    medianReportP99Ms: median(
+      included.flatMap((b) => (b.p99 === null ? [] : [b.p99])),
+    ),
+    medianReportFailureRate: median(
+      included.flatMap((b) =>
+        b.failureWeight === null || b.estimatedInvocations <= 0
+          ? []
+          : [b.failureWeight / b.estimatedInvocations],
+      ),
+    ),
     unfilteredMedianReportP95Ms: center,
   };
 }

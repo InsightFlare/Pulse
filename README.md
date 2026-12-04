@@ -10,7 +10,7 @@ The server validates payloads against code-owned route/query/diagnostic vocabula
 
 The admin API requires a separately configured ADMIN_TOKEN of at least 32 characters. Do not expose individual reports publicly. GET /api/admin/summary?date=YYYY-MM-DD returns report-level P95 medians per historical build, excludes internally inconsistent or insufficient samples and flags statistical outliers in cohorts of at least ten; includeOutliers=1 restores statistically flagged samples. This is not a global request P95 or proof of authenticity. GET /api/admin/reports and GET /api/admin/reports/:instance/:date provide bounded inspection.
 
-Raw reports are retained for 14 days; hourly bounded cleanup. Durable aggregation, build registry synchronization and dashboard are later milestones.
+Raw reports are retained for 14 days; hourly bounded cleanup. The protected analysis API provides instance history, observed main-commit indexing, paired build/endpoint comparison, resource metrics, SQL hotspots, error samples and DO snapshots. See [analysis API](docs/analysis-api.md) for coverage, filtering and query limits. Durable aggregation and dashboard are later milestones.
 
 ## Local development
 
