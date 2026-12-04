@@ -357,6 +357,45 @@ describe("analysis API", () => {
       routes: { status: "ready", items: [{ ...dims, ...m }] },
     };
   }
+  it("keeps non-HTTP resource and failure statistics without handler latency", async () => {
+    const { send, admin } = fixture();
+    const r = data(1, before, 100);
+    const row = {
+      ...r.routes.items[0]!,
+      source: "do",
+      trigger: "alarm",
+      routeKey: "do.alarm",
+      handlerWeight: 0,
+      p50: null,
+      p95: null,
+      p99: null,
+      failureWeight: 2,
+    };
+    expect(
+      (await send({ ...r, routes: { status: "ready", items: [row] } })).status,
+    ).toBe(201);
+    const detail = await admin(
+      "/api/admin/endpoints/detail?" +
+        new URLSearchParams({
+          date,
+          source: "do",
+          trigger: "alarm",
+          routeKey: "do.alarm",
+          build: before,
+        }),
+    );
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      included: 0,
+      invocationEligible: 1,
+      medianReportP95Ms: null,
+      medianReportFailureRate: 0.05,
+      resources: {
+        doSqlRowsReadPerApplicableInvocation: { reports: 1, median: 5 },
+      },
+    });
+  });
+
   it("lists claimed instances, loads history, and compares matched cohorts, not different populations", async () => {
     const { send, admin } = fixture();
     for (const r of [

@@ -41,3 +41,7 @@ Analysis uses SQL projections over the retained report store, not per-metric wri
 ## Dashboard session and admission status
 
 GET /api/admin/session checks the existing administrator token without querying D1. GET /api/admin/status returns the UTC admission budget and read-only deployment flags. Both use the same bearer-token middleware as the other admin endpoints.
+
+### Independent metric eligibility
+
+Invocation counts and failure rates use invocation-weight eligibility, independently of HTTP handler latency. DO, alarm and scheduled dimensions have no HTTP handler percentile; this is not missing resource coverage. Covered resource medians require a positive applicable weight no greater than the estimated invocation count and complete, non-partial coverage. Statistical HTTP P95 outlier filtering does not change resource or failure-rate eligibility.
