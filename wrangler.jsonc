@@ -6,6 +6,11 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": false },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
   "vars": { "INGEST_ENABLED": "0", "BUILD_SYNC_ENABLED": "0" },
   "d1_databases": [
     {

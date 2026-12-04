@@ -26,8 +26,8 @@ export function overviewForStorage(report: Report) {
   }));
 }
 export type Overview = ReturnType<typeof overviewForStorage>[number];
-export function qualityReason(b: Overview): string | null {
-  if (b.retainedSamples < 10 || b.handlerWeight <= 0)
+export function invocationQualityReason(b: Overview): string | null {
+  if (b.retainedSamples < 10 || b.estimatedInvocations <= 0)
     return "insufficient_samples";
   if (
     b.retainedSamples > b.estimatedInvocations ||
@@ -35,6 +35,12 @@ export function qualityReason(b: Overview): string | null {
     (b.failureWeight !== null && b.failureWeight > b.estimatedInvocations)
   )
     return "inconsistent_weights";
+  return null;
+}
+export function qualityReason(b: Overview): string | null {
+  const reason = invocationQualityReason(b);
+  if (reason) return reason;
+  if (b.handlerWeight <= 0) return "no_http_handler_samples";
   if (b.p95 === null) return "missing_p95";
   if ((b.p50 !== null && b.p50 > b.p95) || (b.p99 !== null && b.p99 < b.p95))
     return "inconsistent_percentiles";
@@ -55,6 +61,7 @@ export function summarize(values: Overview[], includeOutliers = false) {
     if (reason) reasons[reason] = (reasons[reason] ?? 0) + 1;
     return !reason;
   });
+  const invocationEligible = values.filter((b) => !invocationQualityReason(b));
   const center = median(valid.map((b) => b.p95!));
   const mad =
     center === null
@@ -85,8 +92,9 @@ export function summarize(values: Overview[], includeOutliers = false) {
     medianReportP99Ms: median(
       included.flatMap((b) => (b.p99 === null ? [] : [b.p99])),
     ),
+    invocationEligible: invocationEligible.length,
     medianReportFailureRate: median(
-      included.flatMap((b) =>
+      invocationEligible.flatMap((b) =>
         b.failureWeight === null || b.estimatedInvocations <= 0
           ? []
           : [b.failureWeight / b.estimatedInvocations],

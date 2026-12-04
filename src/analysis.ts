@@ -4,6 +4,7 @@ import {
   DAY_MS,
   median,
   qualityReason,
+  invocationQualityReason,
   summarize,
   utcDate,
   type Overview,
@@ -231,8 +232,10 @@ app.get("/endpoints/detail", async (c) => {
     p.build,
   );
   const items = selected.rows.map((row) => row.value);
-  const eligible = items.filter((row) => !qualityReason(routeOverview(row)));
-  function covered(metric: Covered | undefined) {
+  const eligible = items.filter(
+    (row) => !invocationQualityReason(routeOverview(row)),
+  );
+  function covered(metric: Covered | undefined, invocations: number) {
     if (
       !metric ||
       metric.observed === null ||
@@ -240,6 +243,7 @@ app.get("/endpoints/detail", async (c) => {
       metric.complete === null ||
       metric.partial === null ||
       metric.applicable <= 0 ||
+      metric.applicable > invocations ||
       metric.complete !== metric.applicable ||
       metric.partial !== 0
     )
@@ -255,22 +259,32 @@ app.get("/endpoints/detail", async (c) => {
   }
   const resources = {
     d1RowsReadPerApplicableInvocation: measure((r) =>
-      p.source === "worker" ? covered(r.weighted.d1RowsRead) : null,
+      p.source === "worker"
+        ? covered(r.weighted.d1RowsRead, r.estimatedInvocations)
+        : null,
     ),
     d1RowsWrittenPerApplicableInvocation: measure((r) =>
-      p.source === "worker" ? covered(r.d1RowsWritten) : null,
+      p.source === "worker"
+        ? covered(r.d1RowsWritten, r.estimatedInvocations)
+        : null,
     ),
     d1EngineMsPerApplicableInvocation: measure((r) =>
-      p.source === "worker" ? covered(r.weighted.d1SqlEngineMs) : null,
+      p.source === "worker"
+        ? covered(r.weighted.d1SqlEngineMs, r.estimatedInvocations)
+        : null,
     ),
     d1ApiMsPerApplicableInvocation: measure((r) =>
-      p.source === "worker" ? covered(r.weighted.d1ApiWallMs) : null,
+      p.source === "worker"
+        ? covered(r.weighted.d1ApiWallMs, r.estimatedInvocations)
+        : null,
     ),
     doFetchMsPerApplicableInvocation: measure((r) =>
-      covered(r.weighted.doFetchWallMs),
+      covered(r.weighted.doFetchWallMs, r.estimatedInvocations),
     ),
     doSqlRowsReadPerApplicableInvocation: measure((r) =>
-      p.source === "do" ? covered(r.weighted.doSqlRowsRead) : null,
+      p.source === "do"
+        ? covered(r.weighted.doSqlRowsRead, r.estimatedInvocations)
+        : null,
     ),
     d1StatementsPerInvocation: measure((r) =>
       p.source === "worker" && r.estimatedInvocations > 0

@@ -10,7 +10,7 @@ The server validates payloads against code-owned route/query/diagnostic vocabula
 
 The admin API requires a separately configured ADMIN_TOKEN of at least 32 characters. Do not expose individual reports publicly. GET /api/admin/summary?date=YYYY-MM-DD returns report-level P95 medians per historical build, excludes internally inconsistent or insufficient samples and flags statistical outliers in cohorts of at least ten; includeOutliers=1 restores statistically flagged samples. This is not a global request P95 or proof of authenticity. GET /api/admin/reports and GET /api/admin/reports/:instance/:date provide bounded inspection.
 
-Raw reports are retained for 14 days; hourly bounded cleanup. The protected analysis API provides instance history, observed main-commit indexing, paired build/endpoint comparison, resource metrics, SQL hotspots, error samples and DO snapshots. See [analysis API](docs/analysis-api.md) for coverage, filtering and query limits. Durable aggregation and dashboard are later milestones.
+Raw reports are retained for 14 days; hourly bounded cleanup. The protected analysis API provides instance history, observed main-commit indexing, paired build/endpoint comparison, resource metrics, SQL hotspots, error samples and DO snapshots. See [analysis API](docs/analysis-api.md) for coverage, filtering and query limits. A private-data dashboard is served at /app/ by the same Worker, with no additional database tables. Durable aggregation remains a later milestone.
 
 ## Local development
 
@@ -19,3 +19,13 @@ Requires Node.js 24 and pnpm. Run pnpm install, pnpm check, pnpm test, pnpm test
 ## Protocol
 
 src/protocol is a versioned snapshot from the InsightFlare sender's current V1 development worktree (base 06df1029). Route keys were extracted from actual Hono route registrations, query IDs from the actual query registry, and safe diagnostic decoding and schema from the sender. Snapshot must be synchronized when the sender changes; a shared versioned protocol package is a future improvement. No production credentials or reports are included.
+
+## Dashboard
+
+Open /app/ on the local Worker after configuring ADMIN_TOKEN. The login shell and hashed static assets are public; all diagnostic data and admission budget APIs require the administrator bearer token. The token remains in React session memory, is not persisted in localStorage, sessionStorage, cookies or URLs, and must be entered again after reload. Sign-out cancels queries and clears the query cache. Use HTTPS in production; a Cloudflare Access policy restricted to the management page and APIs is recommended as an additional layer, not enabled by this repository. Never protect the public reporting endpoint with that policy.
+
+The frontend uses the published @insightflare/ui package, React, TanStack Router and Query, Vite and Tailwind. It is a static application served via Workers Assets, not TanStack Start SSR. No private data is included in the build. pnpm dev and pnpm deploy build the assets first. The repository does not contain a production database ID or a production token.
+
+Pages: Overview, Builds, Endpoints, SQL hotspots, Errors, Durable Objects, Instances, Reports and Ingestion. Date filters use UTC; comparisons pair matching claimed UUIDs, and the dashboard preserves the analysis API's sample and coverage limitations. Admission settings are read-only; change deployment variables to change receiver behavior.
+
+Run pnpm exec playwright install chromium and pnpm test:browser to run a real local Worker/D1/Chromium test with synthetic reports. The CI runs this test as well as unit tests and frontend/backend type checks. For Windows systems with a compatible installed Edge browser, set PULSE_BROWSER_CHANNEL=msedge if needed.
