@@ -42,7 +42,8 @@ export async function syncBuildIndex(
           "User-Agent": "InsightFlare-Pulse",
           "X-GitHub-Api-Version": "2022-11-28",
         },
-        redirect: "error",
+        // Older Workers compatibility dates only accept follow or manual.
+        redirect: "manual",
         signal: AbortSignal.timeout(10000),
       },
     );
