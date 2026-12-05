@@ -620,6 +620,16 @@ describe("analysis API", () => {
       Date.UTC(2026, 11, 2),
     );
     expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining("https://api.github.com/repos/RavelloH/InsightFlare/commits?"),
+      expect.objectContaining({ redirect: "manual" }),
+    );
+    expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
+    const redirected = vi.fn(async () =>
+      new Response(null, { status: 307, headers: { location: "https://example.invalid" } }),
+    );
+    await expect(syncBuildIndex(env.DB, redirected)).rejects.toThrow("build_index_upstream_failed");
+    expect(redirected).toHaveBeenCalledOnce();
     expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
     expect(
       await (
