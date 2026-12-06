@@ -4,6 +4,34 @@ export const MAX_SYNC_PAGES = 2;
 export const COMMITS_PER_PAGE = 50;
 export type BuildCommit = { gitSha: string; committedAt: string };
 
+class UpstreamHttpError extends Error {
+  constructor(readonly status: number) {
+    super("build_index_upstream_failed");
+  }
+}
+class SyncStageError extends Error {
+  constructor(
+    readonly code:
+      | "upstream_fetch_failed"
+      | "upstream_read_failed"
+      | "upstream_timeout"
+      | "database_write_failed",
+  ) {
+    super(code);
+  }
+}
+function upstreamError(
+  error: unknown,
+  stage: "upstream_fetch_failed" | "upstream_read_failed",
+) {
+  return new SyncStageError(
+    error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError")
+      ? "upstream_timeout"
+      : stage,
+  );
+}
+
 export function decodeCommits(input: unknown): BuildCommit[] {
   if (!Array.isArray(input) || input.length > COMMITS_PER_PAGE)
     throw new Error("invalid_commit_response");
@@ -46,8 +74,10 @@ export async function syncBuildIndex(
         redirect: "manual",
         signal: AbortSignal.timeout(10000),
       },
-    );
-    if (!response.ok) throw new Error("build_index_upstream_failed");
+    ).catch((error: unknown) => {
+      throw upstreamError(error, "upstream_fetch_failed");
+    });
+    if (!response.ok) throw new UpstreamHttpError(response.status);
     const length = Number(response.headers.get("content-length") ?? 0);
     if (length > 2 * 1024 * 1024)
       throw new Error("build_index_response_too_large");
@@ -57,7 +87,9 @@ export async function syncBuildIndex(
     const chunks: Uint8Array[] = [];
     try {
       while (true) {
-        const r = await reader.read();
+        const r = await reader.read().catch((error: unknown) => {
+          throw upstreamError(error, "upstream_read_failed");
+        });
         if (r.done) break;
         size += r.value.byteLength;
         if (size > 2 * 1024 * 1024) {
@@ -104,9 +136,75 @@ export async function syncBuildIndex(
       )
       .bind(stamp, items.length),
   );
-  await db.batch(statements);
+  await db.batch(statements).catch(() => {
+    throw new SyncStageError("database_write_failed");
+  });
   return { observed: items.length };
 }
+// Store only bounded diagnostic categories, never upstream text or stack traces.
+function syncFailureCode(error: unknown): string {
+  if (error instanceof SyncStageError) return error.code;
+  if (error instanceof UpstreamHttpError)
+    return Number.isInteger(error.status) &&
+      error.status >= 100 &&
+      error.status <= 599
+      ? "upstream_http_" + error.status
+      : "upstream_http_unknown";
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError")
+      return "upstream_timeout";
+    if (
+      [
+        "invalid_commit_response",
+        "invalid_commit",
+        "build_index_response_too_large",
+        "build_index_empty_response",
+        "build_index_empty",
+      ].includes(error.message)
+    )
+      return error.message;
+    if (error instanceof SyntaxError) return "invalid_json";
+  }
+  return "sync_failed";
+}
+
+/** At most one attempt per hourly slot, three slots per UTC day.
+ * A successful run suppresses later attempts. A stale completion cannot
+ * overwrite a newer attempt. No upstream errors or report data are stored.
+ */
+export async function runScheduledBuildSync(
+  db: D1Database,
+  scheduledTime: number,
+  fetchImpl: typeof fetch = fetch,
+) {
+  const date = new Date(scheduledTime);
+  if (!Number.isFinite(date.getTime()) || date.getUTCHours() > 2) return;
+  const day = date.toISOString().slice(0, 10);
+  const slot = Math.floor(scheduledTime / 3600000);
+  const claim = await db
+    .prepare(
+      "INSERT INTO build_sync_attempt_state(id,day,last_slot,attempts,status,error_code) VALUES(1,?,?,1,'running',NULL) " +
+        "ON CONFLICT(id) DO UPDATE SET day=excluded.day,last_slot=excluded.last_slot,attempts=CASE WHEN day=excluded.day THEN attempts+1 ELSE 1 END,status='running',error_code=NULL " +
+        "WHERE day<excluded.day OR (day=excluded.day AND last_slot<excluded.last_slot AND attempts<3 AND status<>'success') RETURNING id",
+    )
+    .bind(day, slot)
+    .first();
+  if (!claim) return;
+  let code: string | null = null;
+  try {
+    await syncBuildIndex(db, fetchImpl);
+  } catch (error) {
+    code = syncFailureCode(error);
+  }
+  await db
+    .prepare(
+      "UPDATE build_sync_attempt_state SET status=?,error_code=? WHERE id=1 AND day=? AND last_slot=?",
+    )
+    .bind(code ? "failed" : "success", code, day, slot)
+    .run();
+  if (code) console.warn("pulse_build_index_sync_failed", code);
+}
+
 export function buildPrefix(value: string): string | null {
   if (SHA.test(value)) return value;
   return /\+([0-9a-f]{7,12})$/.exec(value)?.[1] ?? null;

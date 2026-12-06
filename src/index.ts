@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { analysisRoutes } from "./analysis.js";
-import { syncBuildIndex } from "./builds.js";
+import { runScheduledBuildSync } from "./builds.js";
 import { performanceReportSchema } from "./protocol/schema.js";
 import routes from "./protocol/routes.json";
 import {
@@ -334,15 +334,8 @@ export default {
   fetch: app.fetch,
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(cleanup(env));
-    if (
-      env.BUILD_SYNC_ENABLED === "1" &&
-      new Date(controller.scheduledTime).getUTCHours() === 0
-    ) {
-      ctx.waitUntil(
-        syncBuildIndex(env.DB).catch(() => {
-          console.warn("pulse_build_index_sync_failed");
-        }),
-      );
+    if (env.BUILD_SYNC_ENABLED === "1") {
+      ctx.waitUntil(runScheduledBuildSync(env.DB, controller.scheduledTime));
     }
   },
 };

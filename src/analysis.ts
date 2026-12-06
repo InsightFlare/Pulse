@@ -162,10 +162,14 @@ app.get("/builds", async (c) => {
   const state = await c.env.DB.prepare(
     "SELECT last_success_at,observed_commits FROM build_sync_state WHERE id=1",
   ).first();
+  const attempt = await c.env.DB.prepare(
+    "SELECT day,last_slot,attempts,status,error_code FROM build_sync_attempt_state WHERE id=1",
+  ).first();
   return c.json({
     items: rows.results.slice(0, 100),
     nextCursor: rows.results.length > 100 ? rows.results[99]?.git_sha : null,
     sync: state,
+    attempt,
     scope: "observed_main_commits",
     clientIdentityVerified: false,
   });
