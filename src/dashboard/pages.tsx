@@ -126,12 +126,10 @@ export function Overview() {
             >
               <div className="mb-4">
                 <MetricBars
-                  items={d.builds
-                    .slice(0, 10)
-                    .map((b) => ({
-                      label: b.build,
-                      value: b.medianReportP95Ms,
-                    }))}
+                  items={d.builds.slice(0, 10).map((b) => ({
+                    label: b.build,
+                    value: b.medianReportP95Ms,
+                  }))}
                 />
               </div>
               <DataTable
@@ -151,6 +149,13 @@ type Registry = {
   items: { git_sha: string; committed_at: string }[];
   nextCursor: string | null;
   sync: { last_success_at: number; observed_commits: number } | null;
+  attempt: {
+    day: string;
+    last_slot: number;
+    attempts: number;
+    status: "running" | "success" | "failed";
+    error_code: string | null;
+  } | null;
 };
 type Resolve = {
   status: string;
@@ -395,6 +400,13 @@ export function Builds() {
                     new Date(d.sync.last_success_at * 1000).toISOString()
                   : "No successful upstream sync yet."}
               </p>
+              {d.attempt && (
+                <p className="mb-3 text-xs text-muted-foreground">
+                  Latest attempt: {d.attempt.day} UTC · {d.attempt.attempts}/3 ·{" "}
+                  {d.attempt.status}
+                  {d.attempt.error_code ? " · " + d.attempt.error_code : ""}
+                </p>
+              )}
               <DataTable
                 rows={d.items}
                 rowKey={(r) => r.git_sha}

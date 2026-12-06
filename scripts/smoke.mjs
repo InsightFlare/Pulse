@@ -135,6 +135,12 @@ try {
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).reportsScanned, 1);
+  response = await fetch(url + "/api/admin/builds", { headers });
+  assert.equal(response.status, 200);
+  const registry = await response.json();
+  assert.equal(registry.sync, null);
+  assert.equal(registry.attempt, null);
+  assert.deepEqual(registry.items, []);
   const build = "0.8.0+aaaaaaaaaaaa";
   const nextBuild = "0.8.0+bbbbbbbbbbbb";
   const dims = {

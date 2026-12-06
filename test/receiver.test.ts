@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { app, cleanup, type Env } from "../src/index.js";
-import { syncBuildIndex } from "../src/builds.js";
+import { runScheduledBuildSync, syncBuildIndex } from "../src/builds.js";
 import { captureErrorDiagnostic } from "../src/protocol/error-diagnostics.js";
 import { summarize, type Overview } from "../src/quality.js";
 
@@ -59,6 +59,15 @@ function fixture() {
   db.exec(
     readFileSync(
       new URL("../migrations/0002_build_index.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  db.exec(
+    readFileSync(
+      new URL(
+        "../migrations/0003_build_sync_attempt_state.sql",
+        import.meta.url,
+      ),
       "utf8",
     ),
   );
@@ -602,6 +611,97 @@ describe("analysis API", () => {
       (await admin("/api/admin/durable-objects?metric=private.example")).status,
     ).toBe(400);
   });
+  it("bounds daily build sync retries, records safe failures and suppresses duplicate or successful slots", async () => {
+    const { db, env, admin } = fixture();
+    const day = Date.UTC(2026, 11, 6, 0, 17);
+    const hour = 3600000;
+    const failure = vi.fn(
+      async () => new Response("private upstream text", { status: 403 }),
+    );
+    const success = vi.fn(async () =>
+      Response.json([
+        {
+          sha: "b".repeat(40),
+          commit: { committer: { date: "2026-12-01T10:00:00Z" } },
+        },
+      ]),
+    );
+    await runScheduledBuildSync(env.DB, day, failure);
+    await runScheduledBuildSync(env.DB, day, failure);
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      sync: null,
+      attempt: {
+        day: "2026-12-06",
+        attempts: 1,
+        status: "failed",
+        error_code: "upstream_http_403",
+      },
+    });
+    await runScheduledBuildSync(env.DB, day + hour, success);
+    await runScheduledBuildSync(env.DB, day + 2 * hour, failure);
+    await runScheduledBuildSync(env.DB, day + 3 * hour, failure);
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(1);
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      sync: { observed_commits: 1 },
+      attempt: { attempts: 2, status: "success", error_code: null },
+    });
+    for (let i = 0; i < 4; i++)
+      await runScheduledBuildSync(env.DB, day + 24 * hour + i * hour, failure);
+    expect(failure).toHaveBeenCalledTimes(4);
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      sync: { observed_commits: 1 },
+      attempt: {
+        day: "2026-12-07",
+        attempts: 3,
+        status: "failed",
+        error_code: "upstream_http_403",
+      },
+    });
+  });
+  it("classifies network and database faults without persisting raw exceptions", async () => {
+    const { db, env, admin } = fixture();
+    const day = Date.UTC(2026, 11, 6, 0, 17);
+    const hour = 3600000;
+    const network = vi.fn(async () => {
+      throw new Error("raw private network detail");
+    });
+    await runScheduledBuildSync(env.DB, day, network);
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      attempt: { error_code: "upstream_fetch_failed" },
+    });
+    const timeout = vi.fn(async () => {
+      throw new DOMException("raw timeout detail", "TimeoutError");
+    });
+    await runScheduledBuildSync(env.DB, day + hour, timeout);
+    expect(await (await admin("/api/admin/builds")).json()).toMatchObject({
+      attempt: { error_code: "upstream_timeout" },
+    });
+    db.exec(
+      "CREATE TRIGGER deny_test_build BEFORE INSERT ON builds BEGIN SELECT RAISE(ABORT,'raw db detail'); END",
+    );
+    const valid = vi.fn(async () =>
+      Response.json([
+        {
+          sha: "b".repeat(40),
+          commit: { committer: { date: "2026-12-01T10:00:00Z" } },
+        },
+      ]),
+    );
+    await runScheduledBuildSync(env.DB, day + 2 * hour, valid);
+    const result = await (await admin("/api/admin/builds")).json();
+    expect(result).toMatchObject({
+      sync: null,
+      attempt: {
+        attempts: 3,
+        status: "failed",
+        error_code: "database_write_failed",
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain("raw ");
+  });
   it("indexes upstream commits without treating claimed builds as verified, and detects ambiguous short SHA", async () => {
     const { db, env, admin } = fixture();
     const full = "a".repeat(40),
@@ -621,14 +721,22 @@ describe("analysis API", () => {
     );
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(fetchImpl).toHaveBeenCalledWith(
-      expect.stringContaining("https://api.github.com/repos/RavelloH/InsightFlare/commits?"),
+      expect.stringContaining(
+        "https://api.github.com/repos/RavelloH/InsightFlare/commits?",
+      ),
       expect.objectContaining({ redirect: "manual" }),
     );
     expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
-    const redirected = vi.fn(async () =>
-      new Response(null, { status: 307, headers: { location: "https://example.invalid" } }),
+    const redirected = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 307,
+          headers: { location: "https://example.invalid" },
+        }),
     );
-    await expect(syncBuildIndex(env.DB, redirected)).rejects.toThrow("build_index_upstream_failed");
+    await expect(syncBuildIndex(env.DB, redirected)).rejects.toThrow(
+      "build_index_upstream_failed",
+    );
     expect(redirected).toHaveBeenCalledOnce();
     expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(2);
     expect(
