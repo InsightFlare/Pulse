@@ -59,6 +59,7 @@ export async function syncBuildIndex(
   db: D1Database,
   fetchImpl: typeof fetch = fetch,
   now = Date.now(),
+  githubToken?: string,
 ) {
   const commits = new Map<string, BuildCommit>();
   for (let page = 1; page <= MAX_SYNC_PAGES; page++) {
@@ -69,6 +70,7 @@ export async function syncBuildIndex(
           Accept: "application/vnd.github+json",
           "User-Agent": "InsightFlare-Pulse",
           "X-GitHub-Api-Version": "2022-11-28",
+          ...(githubToken ? { Authorization: "Bearer " + githubToken } : {}),
         },
         // Older Workers compatibility dates only accept follow or manual.
         redirect: "manual",
@@ -176,6 +178,7 @@ export async function runScheduledBuildSync(
   db: D1Database,
   scheduledTime: number,
   fetchImpl: typeof fetch = fetch,
+  githubToken?: string,
 ) {
   const date = new Date(scheduledTime);
   if (!Number.isFinite(date.getTime()) || date.getUTCHours() > 2) return;
@@ -192,7 +195,7 @@ export async function runScheduledBuildSync(
   if (!claim) return;
   let code: string | null = null;
   try {
-    await syncBuildIndex(db, fetchImpl);
+    await syncBuildIndex(db, fetchImpl, Date.now(), githubToken);
   } catch (error) {
     code = syncFailureCode(error);
   }
