@@ -22,6 +22,8 @@ export interface Env {
   INGEST_RATE?: Rate;
   GLOBAL_RATE?: Rate;
   BUILD_SYNC_ENABLED?: string;
+  /** Optional dedicated read-only GitHub credential; never sent to clients. */
+  BUILD_SYNC_GITHUB_TOKEN?: string;
   ASSETS?: Fetcher;
 }
 const schema = performanceReportSchema(new Set(routes));
@@ -335,7 +337,14 @@ export default {
   scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(cleanup(env));
     if (env.BUILD_SYNC_ENABLED === "1") {
-      ctx.waitUntil(runScheduledBuildSync(env.DB, controller.scheduledTime));
+      ctx.waitUntil(
+        runScheduledBuildSync(
+          env.DB,
+          controller.scheduledTime,
+          fetch,
+          env.BUILD_SYNC_GITHUB_TOKEN,
+        ),
+      );
     }
   },
 };

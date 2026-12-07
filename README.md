@@ -16,6 +16,10 @@ Raw reports are retained for 14 days; hourly bounded cleanup. The protected anal
 
 Requires Node.js 24 and pnpm. Run pnpm install, pnpm check, pnpm test, pnpm test:workerd, pnpm db:local, then pnpm dev. In a local ignored .dev.vars file set INGEST_ENABLED=1 and ADMIN_TOKEN to a random secret (at least 32 characters). The checked-in database ID is a placeholder, production ingestion is off and workers.dev/preview URLs are disabled. Create a real D1 binding, set a secret with wrangler, configure a custom domain and WAF, apply remote migrations explicitly and only enable ingestion after end-to-end acceptance. No remote data is used in tests.
 
+## Build index synchronization
+
+When BUILD_SYNC_ENABLED=1, the scheduled Worker observes bounded recent main-branch commit history from the fixed GitHub API endpoint. Anonymous access remains supported. If GitHub rejects or rate-limits anonymous requests, optionally configure a dedicated, least-privilege read-only GitHub credential as a Worker secret named BUILD_SYNC_GITHUB_TOKEN (for example, using wrangler secret put with the intended deployment configuration). Do not reuse the admin token or a developer's broad GitHub credential. The secret is used only for the fixed GitHub API request, is not exposed through the dashboard or API, and is never followed across redirects. No token is required by report senders. The existing three-slot daily retry bound and safe error categories remain unchanged.
+
 ## Protocol
 
 src/protocol is a versioned snapshot from the InsightFlare sender's current V1 development worktree (base 06df1029). Route keys were extracted from actual Hono route registrations, query IDs from the actual query registry, and safe diagnostic decoding and schema from the sender. Snapshot must be synchronized when the sender changes; a shared versioned protocol package is a future improvement. No production credentials or reports are included.

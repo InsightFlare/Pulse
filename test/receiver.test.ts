@@ -661,6 +661,48 @@ describe("analysis API", () => {
       },
     });
   });
+  it("uses a dedicated optional build sync credential only for the fixed upstream without redirecting or exposing it", async () => {
+    const { db, env, admin } = fixture();
+    const day = Date.UTC(2026, 11, 6, 0, 17);
+    const token = "synthetic-read-only-build-sync-token";
+    const upstream = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, {
+          status: 307,
+          headers: { location: "https://example.invalid" },
+        }),
+    );
+    await runScheduledBuildSync(env.DB, day, upstream, token);
+    expect(upstream).toHaveBeenCalledOnce();
+    expect(upstream).toHaveBeenCalledWith(
+      "https://api.github.com/repos/RavelloH/InsightFlare/commits?sha=main&per_page=50&page=1",
+      expect.objectContaining({
+        redirect: "manual",
+        headers: expect.objectContaining({ Authorization: "Bearer " + token }),
+      }),
+    );
+    const result = await (await admin("/api/admin/builds")).json();
+    expect(result).toMatchObject({
+      sync: null,
+      attempt: { status: "failed", error_code: "upstream_http_307" },
+    });
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM builds").get()?.n).toBe(0);
+    const anonymous = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        Response.json([
+          {
+            sha: "b".repeat(40),
+            commit: { committer: { date: "2026-12-01T10:00:00Z" } },
+          },
+        ]),
+    );
+    await runScheduledBuildSync(env.DB, day + 3600000, anonymous);
+    expect(anonymous).toHaveBeenCalledOnce();
+    expect(
+      new Headers(anonymous.mock.calls[0][1]?.headers).has("Authorization"),
+    ).toBe(false);
+  });
   it("classifies network and database faults without persisting raw exceptions", async () => {
     const { db, env, admin } = fixture();
     const day = Date.UTC(2026, 11, 6, 0, 17);
