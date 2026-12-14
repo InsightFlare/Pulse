@@ -116,6 +116,7 @@
   "api:/api/private/referrers",
   "api:/api/private/releases/*",
   "api:/api/private/releases/compare",
+  "api:/api/private/resources/site-meta",
   "api:/api/private/retention",
   "api:/api/private/revenue-summary",
   "api:/api/private/saved-filters",
