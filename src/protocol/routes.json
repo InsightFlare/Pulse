@@ -281,6 +281,8 @@
   "api:/ja/widget/*",
   "api:/ja/widget/:uuid",
   "api:/mcp",
+  "api:/oauth/consent",
+  "api:/oauth/grant",
   "api:/oauth/grants",
   "api:/oauth/instance",
   "api:/oauth/register",
