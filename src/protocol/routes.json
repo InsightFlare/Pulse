@@ -1,5 +1,7 @@
 [
   "api:/*",
+  "api:/.well-known/api-operations.json",
+  "api:/.well-known/api-operations/:filename",
   "api:/.well-known/change-password",
   "api:/.well-known/health",
   "api:/.well-known/oauth-authorization-server",
@@ -271,6 +273,8 @@
   "api:/api/v1/team/analytics/schema",
   "api:/api/v1/team/analytics/sites",
   "api:/api/v1/team/analytics/timeseries",
+  "api:/api/v1/team/dashboards",
+  "api:/api/v1/team/dashboards/:dashboardId",
   "api:/api/v1/team/usage",
   "api:/api/v1/token",
   "api:/api/v1/token/check",
