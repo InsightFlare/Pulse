@@ -212,6 +212,8 @@
   "api:/api/v1/batch",
   "api:/api/v1/capabilities",
   "api:/api/v1/events",
+  "api:/api/v1/projects",
+  "api:/api/v1/projects/:projectId",
   "api:/api/v1/sites",
   "api:/api/v1/sites/:siteId",
   "api:/api/v1/sites/:siteId/analytics/breakdowns/:dimension",
