@@ -10,6 +10,8 @@
   "api:/.well-known/openapi.json",
   "api:/.well-known/security.txt",
   "api:/.well-known/skills.json",
+  "api:/.well-known/skills/:filename",
+  "api:/.well-known/skills/index.json",
   "api:/__e2e__/*",
   "api:/__e2e__/archive/put",
   "api:/__e2e__/clock",
