@@ -300,6 +300,7 @@
   "api:/oauth/revoke",
   "api:/oauth/token",
   "api:/script.js",
+  "api:/submit",
   "api:/widget/*",
   "api:/widget/:uuid",
   "api:/zh-tw/widget/*",

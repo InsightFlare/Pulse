@@ -366,6 +366,68 @@ describe("analysis API", () => {
       routes: { status: "ready", items: [{ ...dims, ...m }] },
     };
   }
+  it("preserves collect and submit as distinct bounded routes through ingestion and analysis", async () => {
+    const { db, env, send, admin, prepares } = fixture();
+    const ready = await app.request("/healthz", {}, env);
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toEqual({ ok: true });
+
+    const legacy = data(1, before, 100);
+    legacy.routes.items[0]!.routeKey = "api:/collect";
+    expect((await send(legacy)).status).toBe(201);
+
+    const current = data(2, before, 120);
+    current.routes.items[0]!.routeKey = "api:/collect";
+    current.routes.items.push({
+      ...dims,
+      ...metric(before, 170),
+      routeKey: "api:/submit",
+    });
+
+    for (const routeKey of ["api:/unknown", "api:/submit?extra=1"]) {
+      const bad = data(3, before, 120);
+      bad.routes.items[0]!.routeKey = routeKey;
+      const statements = prepares();
+      expect((await send(bad)).status).toBe(400);
+      expect(prepares()).toBe(statements);
+    }
+    expect((await send(current)).status).toBe(201);
+
+    const counts = db.prepare(
+      "SELECT json_extract(j.value, '$.routeKey') AS routeKey, COUNT(*) AS reports FROM reports AS r, json_each(r.payload_json, '$.routes.items') AS j WHERE json_extract(r.payload_json, '$.routes.status') = 'ready' GROUP BY routeKey ORDER BY routeKey",
+    ).all();
+    expect(counts).toEqual([
+      { routeKey: "api:/collect", reports: 2 },
+      { routeKey: "api:/submit", reports: 1 },
+    ]);
+    const catalog = await admin("/api/admin/endpoints?date=" + date);
+    expect(catalog.status).toBe(200);
+    expect(await catalog.json()).toMatchObject({
+      items: [
+        { ...dims, routeKey: "api:/collect", build: before, reports: 2 },
+        { ...dims, routeKey: "api:/submit", build: before, reports: 1 },
+      ],
+    });
+    for (const [routeKey, included, medianReportP95Ms] of [
+      ["api:/collect", 2, 110],
+      ["api:/submit", 1, 170],
+    ] as const) {
+      const params = new URLSearchParams({
+        date,
+        ...dims,
+        routeKey,
+        build: before,
+      });
+      const detail = await admin("/api/admin/endpoints/detail?" + params);
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toMatchObject({
+        routeKey,
+        included,
+        medianReportP95Ms,
+      });
+    }
+  });
+
   it("keeps non-HTTP resource and failure statistics without handler latency", async () => {
     const { send, admin } = fixture();
     const r = data(1, before, 100);
