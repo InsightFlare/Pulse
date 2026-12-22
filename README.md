@@ -16,6 +16,22 @@ Raw reports are retained for 14 days; hourly bounded cleanup. The protected anal
 
 Requires Node.js 24 and pnpm. Run pnpm install, pnpm check, pnpm test, pnpm test:workerd, pnpm db:local, then pnpm dev. In a local ignored .dev.vars file set INGEST_ENABLED=1 and ADMIN_TOKEN to a random secret (at least 32 characters). The checked-in database ID is a placeholder, production ingestion is off and workers.dev/preview URLs are disabled. Create a real D1 binding, set a secret with wrangler, configure a custom domain and WAF, apply remote migrations explicitly and only enable ingestion after end-to-end acceptance. No remote data is used in tests.
 
+## Deployment
+
+wrangler.jsonc only holds safe placeholders. pnpm run deploy builds the dashboard, fills in the production values from environment variables and deploys. It stops before deploying if any value is missing or invalid.
+
+| Variable | Value |
+| --- | --- |
+| PULSE_DATABASE_ID | Production D1 database ID |
+| PULSE_INGEST_ENABLED | 1 to accept reports, otherwise 0 |
+| PULSE_BUILD_SYNC_ENABLED | 1 to synchronize the build index, otherwise 0 |
+| PULSE_INGEST_RATE_NAMESPACE_ID | Rate limit namespace ID, unique in the account |
+| PULSE_GLOBAL_RATE_NAMESPACE_ID | Rate limit namespace ID, unique in the account |
+
+To deploy automatically, connect the repository in the Worker's Settings > Builds, use main as the production branch, leave the build command empty, set the deploy command to pnpm run deploy, disable builds for other branches and add the variables above as build variables. They override the matching runtime settings on every deployment. ADMIN_TOKEN and other Worker secrets are kept.
+
+Deployment does not apply database migrations. Apply a new remote migration before merging code that needs it. Workers Builds does not wait for GitHub Actions, so merge only after CI passes.
+
 ## Build index synchronization
 
 When BUILD_SYNC_ENABLED=1, the scheduled Worker observes bounded recent main-branch commit history from the fixed GitHub API endpoint. Anonymous access remains supported. If GitHub rejects or rate-limits anonymous requests, optionally configure a dedicated, least-privilege read-only GitHub credential as a Worker secret named BUILD_SYNC_GITHUB_TOKEN (for example, using wrangler secret put with the intended deployment configuration). Do not reuse the admin token or a developer's broad GitHub credential. The secret is used only for the fixed GitHub API request, is not exposed through the dashboard or API, and is never followed across redirects. No token is required by report senders. The existing three-slot daily retry bound and safe error categories remain unchanged.
@@ -28,7 +44,7 @@ src/protocol is a versioned snapshot from the InsightFlare sender's current V1 d
 
 Open /app/ on the local Worker after configuring ADMIN_TOKEN. The login shell and hashed static assets are public; all diagnostic data and admission budget APIs require the administrator bearer token. The token remains in React session memory, is not persisted in localStorage, sessionStorage, cookies or URLs, and must be entered again after reload. Sign-out cancels queries and clears the query cache. Use HTTPS in production; a Cloudflare Access policy restricted to the management page and APIs is recommended as an additional layer, not enabled by this repository. Never protect the public reporting endpoint with that policy.
 
-The frontend uses the published @insightflare/ui package, React, TanStack Router and Query, Vite and Tailwind. It is a static application served via Workers Assets, not TanStack Start SSR. No private data is included in the build. pnpm dev and pnpm deploy build the assets first. The repository does not contain a production database ID or a production token.
+The frontend uses the published @insightflare/ui package, React, TanStack Router and Query, Vite and Tailwind. It is a static application served via Workers Assets, not TanStack Start SSR. No private data is included in the build. pnpm dev and pnpm run deploy build the assets first. The repository does not contain a production database ID or a production token.
 
 Pages: Overview, Builds, Endpoints, SQL hotspots, Errors, Durable Objects, Instances, Reports and Ingestion. Date filters use UTC; comparisons pair matching claimed UUIDs, and the dashboard preserves the analysis API's sample and coverage limitations. Admission settings are read-only; change deployment variables to change receiver behavior.
 

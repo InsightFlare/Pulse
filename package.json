@@ -8,7 +8,7 @@
     "dev": "pnpm build && wrangler dev",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.dashboard.json",
     "test": "vitest run",
-    "deploy": "pnpm build && wrangler deploy",
+    "deploy": "pnpm build && node scripts/deploy.ts",
     "db:local": "wrangler d1 migrations apply DB --local",
     "test:workerd": "pnpm build && node scripts/smoke.mjs",
     "build": "vite build",
