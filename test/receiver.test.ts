@@ -651,6 +651,41 @@ describe("analysis API", () => {
       ],
     });
   });
+  it("accepts the server-rendered analytics phase, but no unknown one", async () => {
+    const { send } = fixture();
+    const withPhase = (i: number, id: string) => ({
+      ...data(i, before, 100),
+      diagnostics: {
+        status: "ready",
+        hotspots: [],
+        errors: [],
+        errorSamples: [],
+        slowSamples: [
+          {
+            ...dims,
+            build: before,
+            code: null,
+            operation: null,
+            category: null,
+            resultClass: "ok",
+            invocationWallMs: 400,
+            handlerWallMs: 350,
+            httpStatus: 200,
+            sampleInterval: 2,
+            dominantPhase: id,
+            phases: [{ id, count: 1, wallMs: 300 }],
+            queries: [],
+            coverage: null,
+          },
+        ],
+        limited: [],
+      },
+    });
+    expect((await send(withPhase(1, "dashboard.ssr.analytics"))).status).toBe(
+      201,
+    );
+    expect((await send(withPhase(2, "dashboard.ssr.private"))).status).toBe(400);
+  });
   it("uses DO coverage to reject inconsistent snapshots", async () => {
     const { send, admin } = fixture();
     const invalid = report(2);
