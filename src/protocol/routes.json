@@ -275,6 +275,7 @@
   "api:/api/v1/team/analytics/breakdowns/:dimension",
   "api:/api/v1/team/analytics/comparison",
   "api:/api/v1/team/analytics/comparison/breakdowns/:dimension",
+  "api:/api/v1/team/analytics/explore",
   "api:/api/v1/team/analytics/overview",
   "api:/api/v1/team/analytics/schema",
   "api:/api/v1/team/analytics/sites",
