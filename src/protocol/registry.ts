@@ -43,6 +43,7 @@ export const QUERY_REGISTRY = new Set<string>([
   "analytics.revenue-report",
   "analytics.revenue-breakdown",
   "analytics.revenue-orders",
+  "analytics.attribution-report",
   "analytics.event_type_detail.overview",
   "analytics.event_type_detail.trend",
   "analytics.event_type_detail.context_cards",

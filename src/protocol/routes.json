@@ -55,6 +55,7 @@
   "api:/api/private/archive/*",
   "api:/api/private/archive/file",
   "api:/api/private/archive/manifest",
+  "api:/api/private/attribution-report",
   "api:/api/private/browser-cross-breakdown",
   "api:/api/private/browser-engine-trend",
   "api:/api/private/browser-radar",
