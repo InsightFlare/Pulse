@@ -134,6 +134,7 @@
   "api:/api/private/session",
   "api:/api/private/session-detail",
   "api:/api/private/session-events",
+  "api:/api/private/session-paths",
   "api:/api/private/session/*",
   "api:/api/private/sessions",
   "api:/api/private/team-dashboard",
