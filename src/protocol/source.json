@@ -7,7 +7,7 @@
     "src/lib/edge/performance-report/ae.ts": "1f2c9c570437dcb290fac569ac7a8f1292dc7732f6cd888dc9fa1945a4b80109",
     "src/lib/edge/performance-report/do.ts": "6915f41f638613463732d62b7229cd1833be1f4cd97c1f8c4a3c90378a6903a7",
     "src/lib/edge/performance-report/identity.ts": "b9cc075bddfa575160084332914c88f6ba9fed2e461193f24c00a2ab3a0847d9",
-    "src/lib/edge/observability/error-diagnostics.ts": "35c3abaff9b1c81e1f6afff208e055979a10426dc15b96a2d5acb112239b56f7",
+    "src/lib/edge/observability/error-diagnostics.ts": "6a0a9d8e0bcdd078f33b4e4f33f60b3371d0bf646c127e7a779741a17bf465b8",
     "src/lib/edge/analytics-engine/query-registry.ts": "db6ed55614de441857ffadea4d7b9a703293a8f78c4807dc4564dd28936e1169"
   },
   "route_template_count": 281
