@@ -10,15 +10,13 @@ import {
   type Overview,
 } from "./quality.js";
 import {
-  safeBuildVersion,
-  safeReportRoute,
-  DO_REPORT_METRICS,
-} from "./protocol/vocabulary.js";
-import routes from "./protocol/routes.json";
+  build as buildLabel,
+  metricName,
+  routeKey as routeTemplate,
+} from "./protocol/schema.js";
 import { resolveBuild } from "./builds.js";
 
 const app = new Hono<{ Bindings: Env }>();
-const registeredRoutes = new Set(routes);
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -35,7 +33,7 @@ function dateOrDefault(s?: string) {
   return s ?? utcDate(Date.now() - DAY_MS);
 }
 function validBuild(s: string) {
-  return s === "unknown" || safeBuildVersion(s) === s;
+  return buildLabel.safeParse(s).success;
 }
 type Row = { instance_id: string; value: string; copies?: number };
 const cohort =
@@ -214,8 +212,7 @@ function endpointParams(
   if (
     !["worker", "do"].includes(source) ||
     !["request", "alarm", "scheduled", "websocket"].includes(trigger) ||
-    !routeKey ||
-    safeReportRoute(routeKey, registeredRoutes) !== routeKey ||
+    !routeTemplate.safeParse(routeKey).success ||
     !validBuild(build)
   )
     return null;
@@ -535,10 +532,7 @@ app.get("/hotspots", async (c) => {
 app.get("/durable-objects", async (c) => {
   const date = dateOrDefault(c.req.query("date")),
     metric = c.req.query("metric") ?? "cursorLag";
-  if (
-    !validDate(date) ||
-    !(DO_REPORT_METRICS as readonly string[]).includes(metric)
-  )
+  if (!validDate(date) || !metricName.safeParse(metric).success)
     return c.json({ error: "invalid_do_query" }, 400);
   const info = await cohortInfo(c.env.DB, date);
   const rows = await c.env.DB.prepare(
@@ -563,6 +557,12 @@ app.get("/durable-objects", async (c) => {
       v1: number;
       v2: number;
     }>();
+  const names = await c.env.DB.prepare(
+    cohort +
+      "SELECT DISTINCT j.key AS name FROM cohort c,json_each(c.payload_json,'$.durableObjects.metrics') j ORDER BY name LIMIT 100",
+  )
+    .bind(date)
+    .all<{ name: string }>();
   const valid = rows.results.filter(
     (r) =>
       r.observed > 0 &&
@@ -576,6 +576,7 @@ app.get("/durable-objects", async (c) => {
   return c.json({
     date,
     metric,
+    metrics: names.results.map((row) => row.name),
     ...info,
     reportSamples: rows.results.length,
     eligibleReports: valid.length,

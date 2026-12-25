@@ -20,7 +20,6 @@ import {
   pct,
   short,
 } from "./components";
-import { DO_REPORT_METRICS } from "../protocol/vocabulary";
 type Cohort = {
   reportsScanned: number;
   truncated: boolean;
@@ -1025,6 +1024,7 @@ export function Queries() {
 }
 type DOData = Cohort & {
   metric: string;
+  metrics: string[];
   reportSamples: number;
   eligibleReports: number;
   excludedReports: number;
@@ -1035,7 +1035,10 @@ type DOData = Cohort & {
 export function DurableObjects() {
   const { date } = useDate();
   const [metric, setMetric] = useState("cursorLag");
+  const [metrics, setMetrics] = useState<string[]>([]);
   const q = useApi<DOData>("/api/admin/durable-objects", { date, metric });
+  // Keep the options while another metric loads.
+  if (q.data && q.data.metrics !== metrics) setMetrics(q.data.metrics);
   return (
     <>
       <PageTitle
@@ -1048,7 +1051,7 @@ export function DurableObjects() {
               value={metric}
               onChange={(e) => setMetric(e.target.value)}
             >
-              {DO_REPORT_METRICS.map((m) => (
+              {[...new Set([metric, ...metrics])].sort().map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>

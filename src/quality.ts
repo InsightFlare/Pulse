@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { performanceReportSchema } from "./protocol/schema.js";
-export type Report = z.infer<ReturnType<typeof performanceReportSchema>>;
+export type Report = z.infer<typeof performanceReportSchema>;
 export type BuildOverview = Report["overview"]["builds"][number];
 export const MAX_REPORT_BYTES = 128 * 1024;
 export const RETENTION_DAYS = 14;

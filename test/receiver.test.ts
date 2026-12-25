@@ -3,7 +3,6 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { app, cleanup, type Env } from "../src/index.js";
 import { runScheduledBuildSync, syncBuildIndex } from "../src/builds.js";
-import { captureErrorDiagnostic } from "../src/protocol/error-diagnostics.js";
 import { summarize, type Overview } from "../src/quality.js";
 
 const date = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
@@ -384,7 +383,11 @@ describe("analysis API", () => {
       routeKey: "api:/submit",
     });
 
-    for (const routeKey of ["api:/unknown", "api:/submit?extra=1"]) {
+    for (const routeKey of [
+      "private.example",
+      "api:/submit?extra=1",
+      "api:/users/a@example.com",
+    ]) {
       const bad = data(3, before, 120);
       bad.routes.items[0]!.routeKey = routeKey;
       const statements = prepares();
@@ -393,9 +396,11 @@ describe("analysis API", () => {
     }
     expect((await send(current)).status).toBe(201);
 
-    const counts = db.prepare(
-      "SELECT json_extract(j.value, '$.routeKey') AS routeKey, COUNT(*) AS reports FROM reports AS r, json_each(r.payload_json, '$.routes.items') AS j WHERE json_extract(r.payload_json, '$.routes.status') = 'ready' GROUP BY routeKey ORDER BY routeKey",
-    ).all();
+    const counts = db
+      .prepare(
+        "SELECT json_extract(j.value, '$.routeKey') AS routeKey, COUNT(*) AS reports FROM reports AS r, json_each(r.payload_json, '$.routes.items') AS j WHERE json_extract(r.payload_json, '$.routes.status') = 'ready' GROUP BY routeKey ORDER BY routeKey",
+      )
+      .all();
     expect(counts).toEqual([
       { routeKey: "api:/collect", reports: 2 },
       { routeKey: "api:/submit", reports: 1 },
@@ -587,14 +592,37 @@ describe("analysis API", () => {
       estimatedInvocations: 4,
       weightedValue: 500,
     };
-    const diag = captureErrorDiagnostic(
-      {
-        code: "d1_operation_failed",
-        category: "database",
-        operation: "d1.all",
-      },
-      { errorName: "Error", errorMessage: "no such column: private.example" },
-    );
+    const diag = {
+      category: "database",
+      code: "d1_operation_failed",
+      operation: "d1.all",
+      name: "Error",
+      message: "Missing database column",
+      messageRedacted: true,
+      stack: [{ file: "src/lib/edge/worker.ts", line: 12, column: 3 }],
+      causes: [],
+      context: { queryId: "analytics.overview", variant: "raw.filtered" },
+      fingerprint: "0123abcd",
+      count: 1,
+    };
+    for (const bad of [
+      { ...diag, message: "no such column: a@example.com" },
+      { ...diag, message: "x".repeat(97) },
+      { ...diag, stack: [{ file: "/home/me/a.ts", line: 1, column: 1 }] },
+      { ...diag, stack: [{ file: "src/../a.ts", line: 1, column: 1 }] },
+      { ...diag, context: { host: "private.example" } },
+    ])
+      expect(
+        (
+          await send({
+            ...r,
+            diagnostics: {
+              ...r.diagnostics,
+              errorSamples: [{ ...d, diagnostic: bad }],
+            },
+          })
+        ).status,
+      ).toBe(400);
     expect(
       (
         await send({
@@ -651,7 +679,7 @@ describe("analysis API", () => {
       ],
     });
   });
-  it("accepts the server-rendered analytics phase, but no unknown one", async () => {
+  it("stores names that it does not know, but no other text", async () => {
     const { send } = fixture();
     const withPhase = (i: number, id: string) => ({
       ...data(i, before, 100),
@@ -684,7 +712,10 @@ describe("analysis API", () => {
     expect((await send(withPhase(1, "dashboard.ssr.analytics"))).status).toBe(
       201,
     );
-    expect((await send(withPhase(2, "dashboard.ssr.private"))).status).toBe(400);
+    expect((await send(withPhase(2, "a.later.version"))).status).toBe(201);
+    let i = 3;
+    for (const bad of ["", "two words", "a/b", "a@b.c", "<b>", "a..b"])
+      expect((await send(withPhase(i++, bad))).status).toBe(400);
   });
   it("uses DO coverage to reject inconsistent snapshots", async () => {
     const { send, admin } = fixture();
@@ -704,6 +735,9 @@ describe("analysis API", () => {
       excludedReports: 1,
       medianReportMean: 3,
     });
+    expect(
+      await (await admin("/api/admin/durable-objects?date=" + date)).json(),
+    ).toMatchObject({ metrics: ["cursorLag"] });
     expect(
       (await admin("/api/admin/durable-objects?metric=private.example")).status,
     ).toBe(400);

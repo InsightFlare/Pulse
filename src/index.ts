@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { analysisRoutes } from "./analysis.js";
 import { runScheduledBuildSync } from "./builds.js";
 import { performanceReportSchema } from "./protocol/schema.js";
-import routes from "./protocol/routes.json";
 import {
   DAY_MS,
   MAX_REPORT_BYTES,
@@ -26,7 +25,6 @@ export interface Env {
   BUILD_SYNC_GITHUB_TOKEN?: string;
   ASSETS?: Fetcher;
 }
-const schema = performanceReportSchema(new Set(routes));
 const app = new Hono<{ Bindings: Env }>();
 const encoder = new TextEncoder();
 app.use("*", async (c, next) => {
@@ -173,7 +171,7 @@ app.post("/api/v1/reports", async (c) => {
       e instanceof InvalidBody ? e.status : 400,
     );
   }
-  const parsed = schema.safeParse(decoded);
+  const parsed = performanceReportSchema.safeParse(decoded);
   if (!parsed.success) return c.json({ error: "invalid_report" }, 400);
   const report = parsed.data,
     now = Date.now();

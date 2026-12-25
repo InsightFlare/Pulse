@@ -6,7 +6,7 @@ Open-source performance reporting receiver for InsightFlare. Hono + Cloudflare W
 
 The public POST /api/v1/reports endpoint accepts the current InsightFlare Performance Report V1 schema. No client authentication, signing, source keys, or registration. Instance IDs and Git SHAs are claims, not verified identities. Reports are untrusted. First accepted report wins for a claimed instance/date; spoofing and Sybil attacks remain possible.
 
-The server validates payloads against code-owned route/query/diagnostic vocabularies, limits streamed request bodies to 128 KiB, accepts only the previous three completed UTC days, and uses atomic D1 admission limits (500 reports, 100 new identities, 8 MiB of request bodies per UTC day). The new-identity count is relative to retained reports. D1 limits protect accepted writes, not total requests or failed database operations. Cloudflare rate-limit bindings are regional and approximate. Configure edge WAF separately for production. No IP or incoming headers are stored; platform observability is disabled by default.
+The server validates the structure of payloads and the form and length of every name in them, limits streamed request bodies to 128 KiB, accepts only the previous three completed UTC days, and uses atomic D1 admission limits (500 reports, 100 new identities, 8 MiB of request bodies per UTC day). The new-identity count is relative to retained reports. D1 limits protect accepted writes, not total requests or failed database operations. Cloudflare rate-limit bindings are regional and approximate. Configure edge WAF separately for production. No IP or incoming headers are stored; platform observability is disabled by default.
 
 The admin API requires a separately configured ADMIN_TOKEN of at least 32 characters. Do not expose individual reports publicly. GET /api/admin/summary?date=YYYY-MM-DD returns report-level P95 medians per historical build, excludes internally inconsistent or insufficient samples and flags statistical outliers in cohorts of at least ten; includeOutliers=1 restores statistically flagged samples. This is not a global request P95 or proof of authenticity. GET /api/admin/reports and GET /api/admin/reports/:instance/:date provide bounded inspection.
 
@@ -38,7 +38,7 @@ When BUILD_SYNC_ENABLED=1, the scheduled Worker observes bounded recent main-bra
 
 ## Protocol
 
-src/protocol is a versioned snapshot from the InsightFlare sender's current V1 development worktree (base 06df1029). Route keys were extracted from actual Hono route registrations, query IDs from the actual query registry, and safe diagnostic decoding and schema from the sender. Snapshot must be synchronized when the sender changes; a shared versioned protocol package is a future improvement. No production credentials or reports are included.
+src/protocol/schema.ts defines Performance Report V1. The structure is strict: unknown fields are rejected, and a different structure needs a new schemaVersion, accepted here before a sender uses it. Routes, query IDs, error messages and other names are checked for form and length only, not against a list, so reports from newer and older InsightFlare versions are accepted without a change here. The sender is responsible for writing only names from its own lists. InsightFlare CI sends reports with all of its names to this endpoint and checks that they are stored unchanged.
 
 ## Dashboard
 
